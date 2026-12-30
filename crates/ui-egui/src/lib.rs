@@ -232,6 +232,7 @@ pub mod tool_modifiers;
 pub mod toolbar;
 pub mod toolbar_custom;
 pub mod tools;
+mod touch_shell;
 pub mod ui_kit;
 #[cfg(test)]
 mod ui_kit_guard_tests;
@@ -352,6 +353,7 @@ pub struct Services {
 pub struct SolveApp {
     pub session: Session,
     pub ui: UiState,
+    touch_shell: bool,
     pub(crate) shell: shell::State,
     pub cam: Camera,
     /// A view change in progress (axis view, Home, Fit); any mouse navigation cancels it.
@@ -514,6 +516,7 @@ impl SolveApp {
         SolveApp {
             session,
             ui: UiState::default(),
+            touch_shell: false,
             shell: Default::default(),
             cam: Camera::default(),
             cam_anim: None,
@@ -725,6 +728,12 @@ impl SolveApp {
     pub fn with_control(mut self, rx: Receiver<ControlRequest>) -> Self {
         self.control_rx = Some(rx);
         self
+    }
+
+    /// Use the touch-first shell for a native phone host.
+    pub fn enable_touch_shell(&mut self) {
+        self.touch_shell = true;
+        self.ui.layout = shell::LayoutMode::Floating;
     }
 
     /// Run a command programmatically (JSON parameters, no dialogs).
@@ -1505,7 +1514,11 @@ impl SolveApp {
         scenario::clear_handles();
         self.poll_deferred(ui.ctx());
         self.poll_delete_check(ui.ctx());
-        toolbar::app_bar(self, ui);
+        if self.touch_shell {
+            touch_shell::top_bar(self, ui);
+        } else {
+            toolbar::app_bar(self, ui);
+        }
         issue_report::CadInput::block(self, ui, report_input);
         file_load::show(self, ui.ctx());
         open_meshing::show(self, ui.ctx());
@@ -1520,10 +1533,13 @@ impl SolveApp {
                 return;
             }
         }
+        if self.touch_shell {
+            touch_shell::tool_dock(self, ui);
+        }
         let floating = self.ui.layout == shell::LayoutMode::Floating;
         let show_timeline = self.ui.show_timeline && !render_workspace::active(self);
-        let left_timeline = show_timeline && self.preferences.timeline_left;
-        if !floating {
+        let left_timeline = show_timeline && !self.touch_shell && self.preferences.timeline_left;
+        if !floating && !self.touch_shell {
             toolbar::toolbar(self, ui);
         }
         theme::TabAccent::publish(self, ui.ctx());
@@ -1536,11 +1552,14 @@ impl SolveApp {
             self.shell.browser = None;
         }
         self.shell.history = None;
+        self.shell.drawer = None;
         let full = ui.available_rect_before_wrap();
         if floating {
             let cards = shell::Cards::new(full, self.ui.layout);
-            self.shell.cards = vec![cards.workspace, cards.ribbon];
-            self.shell.history = (show_timeline && !left_timeline).then(|| timeline::floating_rect(full));
+            self.shell.cards = if self.touch_shell { Vec::new() } else { vec![cards.workspace, cards.ribbon] };
+            let drawer = (self.touch_shell && show_timeline).then(|| touch_shell::history_rect(full)).filter(|r| r.is_positive());
+            self.shell.drawer = drawer;
+            self.shell.history = (!self.touch_shell && show_timeline && !left_timeline).then(|| timeline::floating_rect(full));
             // Draw the scene first, then let the unchanged panel layouts cover it. The
             // viewport keeps its full projection even underneath the browser and cards.
             preview::update(self, ui.ctx());
@@ -1559,11 +1578,13 @@ impl SolveApp {
                 viewport_ui.disable();
             }
             self.show_workspace(&mut viewport_ui);
-            shell::paint_top_corners(ui.painter(), full, theme::Tokens::get().app_bar);
-            toolbar::toolbar(self, ui);
-            theme::TabAccent::publish(self, ui.ctx());
+            if !self.touch_shell {
+                shell::paint_top_corners(ui.painter(), full, theme::Tokens::get().app_bar);
+                toolbar::toolbar(self, ui);
+                theme::TabAccent::publish(self, ui.ctx());
+            }
         }
-        if floating && show_timeline && !left_timeline {
+        if floating && show_timeline && !left_timeline && !self.touch_shell {
             timeline::timeline(self, ui);
         }
         if self.ui.show_browser && !browser_float {
@@ -1583,6 +1604,11 @@ impl SolveApp {
             // The remaining content starts below the ribbon in either shell layout.
             let viewport = ui.available_rect_before_wrap();
             browser::floating(self, ui, viewport);
+        }
+        if self.touch_shell && show_timeline {
+            if let Some(rect) = self.shell.drawer {
+                touch_shell::history_drawer(self, ui.ctx(), rect);
+            }
         }
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             if floating {

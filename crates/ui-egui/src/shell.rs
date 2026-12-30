@@ -80,6 +80,7 @@ pub(crate) struct State {
     pub panels: Vec<Rect>,
     pub browser: Option<Rect>,
     pub history: Option<Rect>,
+    pub drawer: Option<Rect>,
     pub content: Option<Rect>,
 }
 
@@ -90,6 +91,7 @@ pub(crate) fn covered_rects(app: &SolveApp) -> Vec<Rect> {
         rects.extend(app.shell.cards.iter().copied());
         rects.extend(app.shell.panels.iter().copied());
         rects.extend(app.shell.history);
+        rects.extend(app.shell.drawer);
     }
     rects.extend(app.shell.browser.filter(|_| app.ui.show_browser));
     rects.extend(app.viewport.palette_rect.filter(|_| app.session.active_sketch.is_some()));

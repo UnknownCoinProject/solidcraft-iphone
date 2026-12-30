@@ -102,9 +102,10 @@ fn timeline_transport(app: &mut SolveApp, ui: &mut egui::Ui) {
     let marker = app.session.doc.marker.unwrap_or(n);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
+        let size = if app.touch_shell { 44.0 } else { 24.0 };
         let controls = [("first", Some(0usize)), ("back", Some(marker.saturating_sub(1))), ("forward", Some((marker + 1).min(n))), ("last", None)];
         for (what, target) in controls {
-            let (rect, response) = ui.allocate_exact_size(vec2(24.0, 22.0), Sense::click());
+            let (rect, response) = ui.allocate_exact_size(vec2(size, size), Sense::click());
             if response.hovered() {
                 ui.painter().rect_filled(rect, 3.0, t.hover);
             }
@@ -197,7 +198,8 @@ fn vertical_drop_bar_left(panel_left: f32, target: Option<u64>, groups: &[solidc
 
 fn vertical_marker(app: &mut SolveApp, ui: &mut egui::Ui, drag: &mut Option<Drag>) {
     let t = Tokens::get();
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 7.0), Sense::drag());
+    let drag_height = if app.touch_shell { 32.0 } else { 7.0 };
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), drag_height), Sense::drag());
     let line = Rect::from_min_max(pos2(rect.left() + 8.0, rect.center().y - 1.5), pos2(rect.right() - 5.0, rect.center().y + 1.5));
     let colour = crate::theme::TabAccent::for_tab(&t, &app.ui.tab).color;
     ui.painter().rect_filled(line, 1.5, colour);
@@ -562,7 +564,8 @@ fn vertical_group_row(
         group: group.parent,
         indent_group: previous_visible_group.filter(|previous| Some(*previous) != group.parent),
     });
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 23.0), Sense::click_and_drag());
+    let row_height = if app.touch_shell { 44.0 } else { 23.0 };
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), row_height), Sense::click_and_drag());
     drop_zones.push((rect, group.id));
     slots.push(VerticalSlot { y: rect.bottom(), position: if open { position } else { end_position }, group: Some(group.id), indent_group: None });
     if selected || response.hovered() {
@@ -694,7 +697,8 @@ fn vertical_features(app: &mut SolveApp, ui: &mut egui::Ui) {
         let has_patterns = matches!(kind, TimelineKind::Sketch) && crate::sketch_pattern_tree::has_patterns(app, *id);
         let pattern_key = format!("timeline/sketch/{id}/patterns");
         let patterns_open = crate::browser::is_open(app, &pattern_key, true);
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click_and_drag());
+        let row_height = if app.touch_shell { 44.0 } else { 24.0 };
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), row_height), Sense::click_and_drag());
         let fold_rect = Rect::from_min_size(rect.left_top() + vec2(indent, 0.0), vec2(16.0, rect.height()));
         let on_fold = has_patterns && response.interact_pointer_pos().is_some_and(|p| fold_rect.contains(p));
         crate::scenario::publish_handle(&format!("timeline:{name}"), rect.center());

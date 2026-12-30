@@ -2,15 +2,15 @@
 //!
 //! Runs the same [`solidcraft_ui_egui::SolveApp`] as the desktop app through eframe's native
 //! runner; winit's iOS backend supplies the UIKit window and touch/Pencil events, wgpu draws with
-//! Metal. Stage 1: the app starts with the sample part; Files-app integration, Pencil gestures and
-//! scaling follow.
+//! Metal. The iPhone shell keeps the viewport central, with touch-sized controls and slide-over
+//! browser and feature-history panels.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
-mod files;
 #[cfg(target_os = "ios")]
 mod ai;
 #[cfg(any(target_os = "ios", test))]
 mod ai_data;
+mod files;
 #[cfg(target_os = "ios")]
 mod keyboard;
 #[cfg(target_os = "ios")]
@@ -185,22 +185,31 @@ fn run() -> eframe::Result {
     if let Some(dir) = &library {
         let _ = std::fs::create_dir_all(dir);
     }
-    let options = eframe::NativeOptions {
-        depth_buffer: DEPTH_BITS,
-        wgpu_options,
-        persistence_path: library.map(|d| d.join("app.ron")),
-        ..Default::default()
-    };
+    let options =
+        eframe::NativeOptions { depth_buffer: DEPTH_BITS, wgpu_options, persistence_path: library.map(|d| d.join("app.ron")), ..Default::default() };
     eframe::run_native(
         "SolidCraft",
         options,
         Box::new(|cc| {
             note("creating app");
+            #[cfg(target_os = "ios")]
+            set_touch_style(&cc.egui_ctx);
             solidcraft_ui_egui::fonts::setup_fonts(&cc.egui_ctx);
             let files = files::Files::default();
             let mut app = SolveApp::new(Session::default(), files.services());
-            if let Some(prefs) = cc.storage.and_then(|s| solidcraft_ui_egui::prefs::stored(|k| s.get_string(k))) {
+            let stored_prefs = cc.storage.and_then(|s| solidcraft_ui_egui::prefs::stored(|k| s.get_string(k)));
+            #[cfg(target_os = "ios")]
+            let has_stored_prefs = stored_prefs.is_some();
+            if let Some(prefs) = stored_prefs {
                 app.load_prefs(&prefs);
+            }
+            #[cfg(target_os = "ios")]
+            {
+                if !has_stored_prefs {
+                    app.ui.show_browser = false;
+                    app.ui.show_timeline = false;
+                }
+                app.enable_touch_shell();
             }
             if let Some(rs) = &cc.wgpu_render_state {
                 app.set_wgpu(rs, DEPTH_BITS, 0, rs.msaa_samples);
@@ -222,4 +231,12 @@ fn run() -> eframe::Result {
             }))
         }),
     )
+}
+
+#[cfg(target_os = "ios")]
+fn set_touch_style(ctx: &egui::Context) {
+    let mut style = (*ctx.style()).clone();
+    style.spacing.interact_size = style.spacing.interact_size.max(egui::vec2(44.0, 44.0));
+    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+    ctx.set_style(style);
 }

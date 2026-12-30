@@ -3,6 +3,10 @@ use egui::{Rect, pos2, vec2};
 use solidcraft_engine::geom::{Aabb3, Vec3};
 use solidcraft_engine::render::Camera;
 
+pub(crate) fn navigation_cell_size() -> f32 {
+    if cfg!(target_os = "ios") { 48.0 } else { 30.0 }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Layout {
     pub viewport: Rect,
@@ -59,10 +63,11 @@ impl Layout {
             Rect::NOTHING
         };
         let nav_space = content;
-        let columns = ((nav_space.width() - 10.0) / 30.0).floor().clamp(1.0, 10.0);
-        let nav_height = (10.0 / columns).ceil() * 30.0;
-        let navigation = if nav_space.width() >= columns * 30.0 + 10.0 && nav_space.height() >= nav_height + 7.0 {
-            Rect::from_center_size(pos2(nav_space.center().x, nav_space.bottom() - nav_height * 0.5 - 7.0), vec2(columns * 30.0 + 10.0, nav_height))
+        let cell = navigation_cell_size();
+        let columns = ((nav_space.width() - 10.0) / cell).floor().clamp(1.0, 10.0);
+        let nav_height = (10.0 / columns).ceil() * cell;
+        let navigation = if nav_space.width() >= columns * cell + 10.0 && nav_space.height() >= nav_height + 7.0 {
+            Rect::from_center_size(pos2(nav_space.center().x, nav_space.bottom() - nav_height * 0.5 - 7.0), vec2(columns * cell + 10.0, nav_height))
         } else {
             Rect::NOTHING
         };

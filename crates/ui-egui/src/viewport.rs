@@ -3818,12 +3818,15 @@ fn nav_bar(app: &mut SolveApp, ui: &mut egui::Ui, rect: Rect) {
     let mut painter = ui.painter_at(rect);
     painter.set_opacity(if active || app.preferences.navigator_style == crate::prefs::NavigatorStyle::Axes { 1.0 } else { 0.45 });
     painter.rect(bar, t.radius_md, t.overlay, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
-    let columns = ((bar.width() - 10.0) / 30.0).round().clamp(1.0, 10.0) as usize;
+    let cell = crate::viewport_layout::navigation_cell_size();
+    let columns = ((bar.width() - 10.0) / cell).round().clamp(1.0, 10.0) as usize;
     for (i, (icon, tip)) in items.iter().enumerate() {
-        let br = Rect::from_min_size(
-            pos2(bar.left() + 5.0 + (i % columns) as f32 * 30.0, bar.top() + 2.0 + (i / columns) as f32 * 30.0),
-            vec2(26.0, 26.0),
-        );
+        let ios = cfg!(target_os = "ios");
+        let br = if ios {
+            Rect::from_min_size(pos2(bar.left() + 5.0 + (i % columns) as f32 * cell, bar.top() + (i / columns) as f32 * cell), vec2(cell, cell))
+        } else {
+            Rect::from_min_size(pos2(bar.left() + 5.0 + (i % columns) as f32 * cell, bar.top() + 2.0 + (i / columns) as f32 * cell), vec2(26.0, 26.0))
+        };
         let resp = ui.interact(br, ui.id().with(("nav", *icon)), Sense::click());
         let active = match *icon {
             "orbit" => app.viewport.nav == Some(NavMode::Orbit),
@@ -3837,7 +3840,7 @@ fn nav_bar(app: &mut SolveApp, ui: &mut egui::Ui, rect: Rect) {
         if active || resp.hovered() {
             painter.rect_filled(br, t.radius_sm, if active { t.accent_soft } else { t.hover });
         }
-        icons::paint(&painter, br.shrink(4.0), icon, t.icon, t.icon_fill, t.accent);
+        icons::paint(&painter, br.shrink(if ios { 8.0 } else { 4.0 }), icon, t.icon, t.icon_fill, t.accent);
         if resp.on_hover_text(*tip).clicked() {
             let toggle = |m: NavMode, cur: Option<NavMode>| if cur == Some(m) { None } else { Some(m) };
             match *icon {
