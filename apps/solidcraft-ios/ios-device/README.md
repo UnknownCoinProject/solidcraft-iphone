@@ -13,6 +13,11 @@ viewport space with one finger to orbit; drag geometry to select or edit; use tw
 pinch to zoom and twist to roll. Viewport navigation controls and standard widgets use at least
 44-point interaction targets.
 
+Codemagic can build an unsigned IPA from the repository's `codemagic.yaml`. Select the
+`ios-unsigned` workflow; it installs Rust and the `aarch64-apple-ios` target before Xcode builds the
+app. The resulting `SolidCraft-unsigned.ipa` is an artifact for testing workflows that accept
+unsigned packages; device installation or App Store distribution requires signing and provisioning.
+
 ```
 DEVELOPMENT_TEAM=<your Apple team id> BUNDLE_ID=<unique id, e.g. com.example.solidcraft> \
   ./build_device.sh <device UDID>          # xcrun devicectl list devices
