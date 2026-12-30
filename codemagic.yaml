@@ -25,6 +25,11 @@ workflows:
             brew install xcodegen
           fi
 
+      - name: Install Metal Toolchain
+        script: |
+          set -eu
+          xcodebuild -downloadComponent MetalToolchain
+
       - name: Generate Xcode project and archive app
         script: |
           set -eu
