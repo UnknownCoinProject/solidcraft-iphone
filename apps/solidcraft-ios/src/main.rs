@@ -235,8 +235,10 @@ fn run() -> eframe::Result {
 
 #[cfg(target_os = "ios")]
 fn set_touch_style(ctx: &egui::Context) {
-    let mut style = (*ctx.style()).clone();
-    style.spacing.interact_size = style.spacing.interact_size.max(egui::vec2(44.0, 44.0));
-    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
-    ctx.set_style(style);
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let mut style = (*ctx.style_of(theme)).clone();
+        style.spacing.interact_size = style.spacing.interact_size.max(egui::vec2(44.0, 44.0));
+        style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+        ctx.set_style_of(theme, style);
+    }
 }
