@@ -7,7 +7,7 @@ workflows:
       xcode: latest
       vars:
         BUNDLE_ID: com.solidcraft.ios
-        DEVELOPMENT_TEAM: ""
+        DEVELOPMENT_TEAM: "0000000000"
     scripts:
       - name: Install Rust, iOS target, and XcodeGen
         script: |
