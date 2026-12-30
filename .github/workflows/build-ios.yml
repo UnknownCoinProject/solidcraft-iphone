@@ -1,0 +1,133 @@
+name: Build iPhone-Adapted SolidCraft IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply_ai_ui_refactor:
+        description: "Run AI agent to adapt egui UI for narrow iPhone screens (requires ANTHROPIC_API_KEY secret)"
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch & Checkout iOS Port PR (#25639)
+        run: |
+          git remote add upstream https://github.com || true
+          git fetch upstream pull/25639/head:ios-port
+          git checkout ios-port
+
+      - name: Install Rust & iOS target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Apply iPhone UI Refactor via AI Agent (Optional)
+        if: ${{ inputs.apply_ai_ui_refactor == true }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "ERROR: ANTHROPIC_API_KEY secret is not set. Add it in Repo Settings > Secrets > Actions or uncheck apply_ai_ui_refactor."
+            exit 1
+          fi
+
+          npm install -g @anthropic-ai/claude-code
+
+          IOS_CARGO=$(grep -rn "staticlib" --include="Cargo.toml" apps/ crates/ | head -n 1 | cut -d: -f1)
+          if [ -z "$IOS_CARGO" ]; then
+            IOS_CARGO=$(find apps crates -maxdepth 3 -iname "*ios*" -name "Cargo.toml" | head -n 1)
+          fi
+
+          claude -p --dangerously-skip-permissions "Inspect the egui UI layout in crates/ and the solidcraft-ios wrapper in apps/ or crates/. Refactor the layout so it adapts cleanly to narrow iPhone screen widths (< 600pt):
+          1. Collapse the left feature timeline and right property panels into toggleable slide-over drawers on compact widths (< 600pt) so the 3D wgpu viewport takes at least 80% of the screen.
+          2. Increase egui button and icon touch targets (style.spacing.interact_size) to a minimum of 44x44pt with 8pt item_spacing when running on iOS (#[cfg(target_os = \"ios\")]).
+          3. Dock primary sketch/modeling toolbars to the bottom safe area above the home indicator.
+          4. Ensure all dimension input modals automatically focus with a numeric keyboard and stay positioned above the on-screen keyboard.
+          Verify that 'cargo check --target aarch64-apple-ios --manifest-path $IOS_CARGO' passes without errors. Fix any compiler errors before finishing."
+
+      - name: Install XcodeGen (if needed)
+        run: |
+          if find . -maxdepth 4 -name "project.yml" | grep -q .; then
+            brew install xcodegen
+          fi
+
+      - name: Compile Rust iOS Static Library
+        run: |
+          IOS_CARGO=$(grep -rn "staticlib" --include="Cargo.toml" apps/ crates/ | head -n 1 | cut -d: -f1)
+          if [ -z "$IOS_CARGO" ]; then
+            IOS_CARGO=$(find apps crates -maxdepth 3 -iname "*ios*" -name "Cargo.toml" | head -n 1)
+          fi
+
+          if [ -z "$IOS_CARGO" ]; then
+            echo "ERROR: Could not locate iOS Cargo.toml in apps/ or crates/."
+            find apps crates -maxdepth 3 -name "Cargo.toml"
+            exit 1
+          fi
+
+          echo "Compiling Rust iOS library using: $IOS_CARGO"
+          cargo build --release --target aarch64-apple-ios --manifest-path "$IOS_CARGO"
+
+          echo "=== Compiled Static Libraries ==="
+          find target/aarch64-apple-ios/release -name "*.a"
+
+      - name: Build Xcode Archive
+        env:
+          PATH: /Users/runner/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+        run: |
+          RUST_LIB_DIR="$(pwd)/target/aarch64-apple-ios/release"
+          FOUND_PROJ=$(find apps crates . -maxdepth 4 \( -name "*.xcodeproj" -o -name "project.yml" \) -print -quit)
+
+          if [ -z "$FOUND_PROJ" ]; then
+            echo "ERROR: No .xcodeproj or project.yml found after checking out PR #25639."
+            find apps crates -maxdepth 3
+            exit 1
+          fi
+
+          PROJ_DIR=$(dirname "$FOUND_PROJ")
+          cd "$PROJ_DIR"
+
+          if [ -f "project.yml" ]; then
+            xcodegen generate
+          fi
+
+          XCODEPROJ=$(find . -maxdepth 1 -name "*.xcodeproj" -print -quit)
+          SCHEME=$(xcodebuild -list -project "$XCODEPROJ" | awk '/Schemes:/{getline; print $1; exit}')
+
+          echo "Archiving $XCODEPROJ (scheme: $SCHEME) linking $RUST_LIB_DIR..."
+          xcodebuild archive \
+            -project "$XCODEPROJ" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/SolidCraft.xcarchive" \
+            LIBRARY_SEARCH_PATHS="\$(inherited) $RUST_LIB_DIR" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package .app into unsigned .ipa
+        run: |
+          mkdir -p "$RUNNER_TEMP/Payload"
+          cp -r "$RUNNER_TEMP/SolidCraft.xcarchive/Products/Applications/"*.app "$RUNNER_TEMP/Payload/"
+          cd "$RUNNER_TEMP"
+          zip -qr SolidCraft-unsigned.ipa Payload
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SolidCraft-iOS-Unsigned
+          path: ${{ runner.temp }}/SolidCraft-unsigned.ipa
+          retention-days: 7
